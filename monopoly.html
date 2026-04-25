@@ -1,0 +1,1384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>大富翁游戏</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .board-grid {
+            display: grid;
+            grid-template-columns: repeat(11, minmax(0, 1fr));
+            grid-template-rows: repeat(11, minmax(0, 1fr));
+        }
+        
+        .board-cell {
+            position: relative;
+            border: 1px solid #374151;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            overflow: hidden;
+        }
+        
+        .player-token {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            border: 2px solid #000;
+            font-size: 12px;
+            font-weight: bold;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: absolute;
+            z-index: 10;
+        }
+        
+        .property-color {
+            height: 12px;
+            width: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        
+        .owned-marker {
+            position: absolute;
+            bottom: 2px;
+            right: 2px;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+        
+        .house-marker {
+            position: absolute;
+            bottom: 2px;
+            left: 2px;
+            font-size: 10px;
+            font-weight: bold;
+        }
+        
+        .dice {
+            width: 60px;
+            height: 60px;
+            border: 2px solid #000;
+            border-radius: 8px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 28px;
+            font-weight: bold;
+            background: white;
+        }
+        
+        @keyframes roll {
+            0% { transform: rotate(0deg); }
+            25% { transform: rotate(90deg); }
+            50% { transform: rotate(180deg); }
+            75% { transform: rotate(270deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .rolling {
+            animation: roll 0.5s ease-in-out;
+        }
+        
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+        
+        .corner-cell {
+            font-size: 14px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen p-4">
+    <!-- 游戏设置界面 -->
+    <div id="setupScreen" class="max-w-lg mx-auto bg-white rounded-lg shadow-lg p-8">
+        <h1 class="text-3xl font-bold text-center text-gray-800 mb-8">🎲 大富翁游戏</h1>
+        
+        <div class="mb-6">
+            <label class="block text-gray-700 font-bold mb-2">选择玩家数量：</label>
+            <div class="flex gap-4">
+                <button onclick="selectPlayerCount(2)" class="player-count-btn flex-1 py-3 px-4 border-2 border-gray-300 rounded-lg hover:border-blue-500 hover:bg-blue-50 transition-all">
+                    <span class="text-2xl">2</span>
+                    <div class="text-sm">玩家</div>
+                </button>
+                <button onclick="selectPlayerCount(3)" class="player-count-btn flex-1 py-3 px-4 border-2 border-gray-300 rounded-lg hover:border-blue-500 hover:bg-blue-50 transition-all">
+                    <span class="text-2xl">3</span>
+                    <div class="text-sm">玩家</div>
+                </button>
+                <button onclick="selectPlayerCount(4)" class="player-count-btn flex-1 py-3 px-4 border-2 border-gray-300 rounded-lg hover:border-blue-500 hover:bg-blue-50 transition-all">
+                    <span class="text-2xl">4</span>
+                    <div class="text-sm">玩家</div>
+                </button>
+            </div>
+        </div>
+        
+        <div id="playerInputs" class="mb-6 hidden">
+            <label class="block text-gray-700 font-bold mb-2">玩家姓名（可选）：</label>
+            <div id="playerNameInputs" class="space-y-3"></div>
+        </div>
+        
+        <button onclick="startGame()" id="startBtn" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-6 rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+            🚀 开始游戏
+        </button>
+    </div>
+    
+    <!-- 游戏主界面 -->
+    <div id="gameScreen" class="hidden">
+        <div class="max-w-7xl mx-auto">
+            <!-- 顶部信息栏 -->
+            <div class="bg-white rounded-lg shadow-lg p-4 mb-4">
+                <div class="flex justify-between items-center">
+                    <h1 class="text-2xl font-bold text-gray-800">🎲 大富翁</h1>
+                    <div class="flex items-center gap-4">
+                        <div id="currentPlayerInfo" class="text-lg font-bold"></div>
+                        <div class="flex gap-2">
+                            <div id="dice1" class="dice">?</div>
+                            <div id="dice2" class="dice">?</div>
+                        </div>
+                        <button id="rollBtn" onclick="rollDice()" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-6 rounded-lg transition-all">
+                            🎲 掷骰子
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="flex gap-4">
+                <!-- 棋盘 -->
+                <div class="flex-1 bg-white rounded-lg shadow-lg p-4">
+                    <div id="gameBoard" class="board-grid aspect-square w-full max-w-3xl mx-auto">
+                        <!-- 棋盘将通过JS生成 -->
+                    </div>
+                </div>
+                
+                <!-- 侧边栏：玩家状态 -->
+                <div class="w-80 bg-white rounded-lg shadow-lg p-4">
+                    <h2 class="text-xl font-bold text-gray-800 mb-4 border-b pb-2">玩家状态</h2>
+                    <div id="playerStatus" class="space-y-4">
+                        <!-- 玩家状态将通过JS生成 -->
+                    </div>
+                    
+                    <div class="mt-6">
+                        <h2 class="text-xl font-bold text-gray-800 mb-4 border-b pb-2">游戏日志</h2>
+                        <div id="gameLog" class="h-48 overflow-y-auto bg-gray-50 rounded p-2 text-sm">
+                            <!-- 游戏日志 -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 事件弹窗 -->
+    <div id="eventModal" class="modal hidden">
+        <div class="bg-white rounded-lg shadow-xl p-6 max-w-md w-full mx-4">
+            <h2 id="eventTitle" class="text-xl font-bold text-gray-800 mb-4"></h2>
+            <p id="eventDescription" class="text-gray-700 mb-6"></p>
+            <div id="eventActions" class="flex gap-3">
+                <!-- 操作按钮 -->
+            </div>
+        </div>
+    </div>
+    
+    <!-- 游戏结束弹窗 -->
+    <div id="gameOverModal" class="modal hidden">
+        <div class="bg-white rounded-lg shadow-xl p-8 max-w-md w-full mx-4 text-center">
+            <h2 class="text-3xl font-bold text-green-600 mb-4">🎉 游戏结束</h2>
+            <p id="winnerText" class="text-2xl font-bold text-gray-800 mb-6"></p>
+            <div id="finalRankings" class="text-left mb-6"></div>
+            <button onclick="location.reload()" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-8 rounded-lg transition-all">
+                🔄 重新开始
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // 游戏配置
+        const PROPERTY_COLORS = {
+            '棕色': '#8B4513',
+            '浅蓝': '#87CEEB',
+            '粉色': '#FF69B4',
+            '橙色': '#FF8C00',
+            '红色': '#DC143C',
+            '黄色': '#FFD700',
+            '绿色': '#228B22',
+            '深蓝': '#00008B'
+        };
+
+        const PLAYER_COLORS = ['#EF4444', '#3B82F6', '#10B981', '#F59E0B'];
+        const PLAYER_SYMBOLS = ['P1', 'P2', 'P3', 'P4'];
+
+        // 40格棋盘定义
+        const BOARD_SPACES = [
+            { index: 0, type: 'go', name: '起点', description: '经过起点获得$200' },
+            { index: 1, type: 'property', name: '地中海大道', color: '棕色', price: 60, rent: 2, housePrices: [10, 30, 90, 160, 250], houseRents: [10, 30, 90, 160, 250] },
+            { index: 2, type: 'community', name: '命运', description: '抽取命运卡' },
+            { index: 3, type: 'property', name: '波罗的海大道', color: '棕色', price: 60, rent: 4, housePrices: [20, 60, 180, 320, 450], houseRents: [20, 60, 180, 320, 450] },
+            { index: 4, type: 'tax', name: '所得税', description: '支付$200税款', amount: 200 },
+            { index: 5, type: 'station', name: '雷丁车站', price: 200, rent: 25 },
+            { index: 6, type: 'property', name: '东方大道', color: '浅蓝', price: 100, rent: 6, housePrices: [30, 90, 270, 400, 550], houseRents: [30, 90, 270, 400, 550] },
+            { index: 7, type: 'chance', name: '机会', description: '抽取机会卡' },
+            { index: 8, type: 'property', name: '佛蒙特大道', color: '浅蓝', price: 100, rent: 6, housePrices: [30, 90, 270, 400, 550], houseRents: [30, 90, 270, 400, 550] },
+            { index: 9, type: 'property', name: '康涅狄格大道', color: '浅蓝', price: 120, rent: 8, housePrices: [40, 100, 300, 450, 600], houseRents: [40, 100, 300, 450, 600] },
+            { index: 10, type: 'jail/visitor', name: '监狱/访客', description: '只是参观' },
+            { index: 11, type: 'property', name: '圣查尔斯广场', color: '粉色', price: 140, rent: 10, housePrices: [50, 150, 450, 625, 750], houseRents: [50, 150, 450, 625, 750] },
+            { index: 12, type: 'utility', name: '电力公司', price: 150, rent: 4 },
+            { index: 13, type: 'property', name: '州立大道', color: '粉色', price: 140, rent: 10, housePrices: [50, 150, 450, 625, 750], houseRents: [50, 150, 450, 625, 750] },
+            { index: 14, type: 'property', name: '弗吉尼亚大道', color: '粉色', price: 160, rent: 12, housePrices: [60, 180, 500, 700, 900], houseRents: [60, 180, 500, 700, 900] },
+            { index: 15, type: 'station', name: '宾夕法尼亚车站', price: 200, rent: 25 },
+            { index: 16, type: 'property', name: '圣詹姆斯广场', color: '橙色', price: 180, rent: 14, housePrices: [70, 200, 550, 750, 950], houseRents: [70, 200, 550, 750, 950] },
+            { index: 17, type: 'community', name: '命运', description: '抽取命运卡' },
+            { index: 18, type: 'property', name: '田纳西大道', color: '橙色', price: 180, rent: 14, housePrices: [70, 200, 550, 750, 950], houseRents: [70, 200, 550, 750, 950] },
+            { index: 19, type: 'property', name: '纽约大道', color: '橙色', price: 200, rent: 16, housePrices: [80, 220, 600, 800, 1000], houseRents: [80, 220, 600, 800, 1000] },
+            { index: 20, type: 'free', name: '免费停车', description: '免费停车，休息一下' },
+            { index: 21, type: 'property', name: '肯塔基大道', color: '红色', price: 220, rent: 18, housePrices: [90, 250, 700, 875, 1050], houseRents: [90, 250, 700, 875, 1050] },
+            { index: 22, type: 'chance', name: '机会', description: '抽取机会卡' },
+            { index: 23, type: 'property', name: '印第安纳大道', color: '红色', price: 220, rent: 18, housePrices: [90, 250, 700, 875, 1050], houseRents: [90, 250, 700, 875, 1050] },
+            { index: 24, type: 'property', name: '伊利诺伊大道', color: '红色', price: 240, rent: 20, housePrices: [100, 300, 750, 925, 1100], houseRents: [100, 300, 750, 925, 1100] },
+            { index: 25, type: 'station', name: 'B&O铁路', price: 200, rent: 25 },
+            { index: 26, type: 'property', name: '亚特兰大大道', color: '黄色', price: 260, rent: 22, housePrices: [110, 330, 800, 975, 1200], houseRents: [110, 330, 800, 975, 1200] },
+            { index: 27, type: 'property', name: '太平洋大道', color: '黄色', price: 260, rent: 22, housePrices: [110, 330, 800, 975, 1200], houseRents: [110, 330, 800, 975, 1200] },
+            { index: 28, type: 'utility', name: '自来水厂', price: 150, rent: 4 },
+            { index: 29, type: 'property', name: '北卡罗莱纳大道', color: '黄色', price: 280, rent: 24, housePrices: [120, 360, 850, 1025, 1200], houseRents: [120, 360, 850, 1025, 1200] },
+            { index: 30, type: 'go-to-jail', name: '进监狱', description: '直接进入监狱，不经过起点' },
+            { index: 31, type: 'property', name: '太平洋大道', color: '绿色', price: 300, rent: 26, housePrices: [130, 390, 900, 1100, 1275], houseRents: [130, 390, 900, 1100, 1275] },
+            { index: 32, type: 'property', name: '北卡罗莱纳大道', color: '绿色', price: 300, rent: 26, housePrices: [130, 390, 900, 1100, 1275], houseRents: [130, 390, 900, 1100, 1275] },
+            { index: 33, type: 'community', name: '命运', description: '抽取命运卡' },
+            { index: 34, type: 'property', name: '宾夕法尼亚大道', color: '绿色', price: 320, rent: 28, housePrices: [140, 450, 1000, 1200, 1400], houseRents: [140, 450, 1000, 1200, 1400] },
+            { index: 35, type: 'station', name: '短途铁路', price: 200, rent: 25 },
+            { index: 36, type: 'chance', name: '机会', description: '抽取机会卡' },
+            { index: 37, type: 'property', name: '公园广场', color: '深蓝', price: 350, rent: 35, housePrices: [175, 500, 1100, 1300, 1500], houseRents: [175, 500, 1100, 1300, 1500] },
+            { index: 38, type: 'tax', name: '奢侈税', description: '支付$100奢侈税', amount: 100 },
+            { index: 39, type: 'property', name: '木板路', color: '深蓝', price: 400, rent: 50, housePrices: [200, 600, 1400, 1700, 2000], houseRents: [200, 600, 1400, 1700, 2000] }
+        ];
+
+        // 命运卡
+        const COMMUNITY_CARDS = [
+            { text: '银行因错误向你付款，获得$200', action: 'money', amount: 200 },
+            { text: '支付医生费用，$50', action: 'money', amount: -50 },
+            { text: '从每位玩家收取$50', action: 'collect', amount: 50 },
+            { text: '获得基金股息，$100', action: 'money', amount: 100 },
+            { text: '支付住院费，$100', action: 'money', amount: -100 },
+            { text: '生日，每位玩家给你$10', action: 'collect', amount: 10 },
+            { text: '领取保险金，$100', action: 'money', amount: 100 },
+            { text: '支付学费，$50', action: 'money', amount: -50 },
+            { text: '退回税款，获得$20', action: 'money', amount: 20 },
+            { text: '前往起点！获得$200', action: 'goto', space: 0 },
+            { text: '银行错误，你获得$100', action: 'money', amount: 100 },
+            { text: '支付医院费$100', action: 'money', amount: -100 }
+        ];
+
+        // 机会卡
+        const CHANCE_CARDS = [
+            { text: '前往起点！获得$200', action: 'goto', space: 0 },
+            { text: '前往伊利诺伊大道', action: 'goto', space: 24 },
+            { text: '前往圣查尔斯广场', action: 'goto', space: 11 },
+            { text: '前往最近的车站', action: 'nearest-station' },
+            { text: '支付$50的维修费用', action: 'money', amount: -50 },
+            { text: '从银行获得$150', action: 'money', amount: 150 },
+            { text: '进监狱', action: 'go-to-jail' },
+            { text: '获得董事会主席，每位玩家给你$50', action: 'collect', amount: 50 },
+            { text: '你的建筑和贷款到期，获得$150', action: 'money', amount: 150 },
+            { text: '支付学校税$150', action: 'money', amount: -150 },
+            { text: '后退3格', action: 'back', amount: -3 },
+            { text: '前往木板路', action: 'goto', space: 39 }
+        ];
+
+        // 游戏状态
+        let gameState = {
+            playerCount: 0,
+            players: [],
+            currentPlayer: 0,
+            isRolling: false,
+            doubleCount: 0,
+            turnPhase: 'roll', // 'roll', 'action', 'end'
+            properties: {},
+            communityDeck: [],
+            chanceDeck: [],
+            gameOver: false
+        };
+
+        // 初始化
+        let selectedPlayerCount = 0;
+
+        function selectPlayerCount(count) {
+            selectedPlayerCount = count;
+            document.querySelectorAll('.player-count-btn').forEach(btn => {
+                btn.classList.remove('border-blue-500', 'bg-blue-50');
+                btn.classList.add('border-gray-300');
+            });
+            event.target.closest('.player-count-btn').classList.remove('border-gray-300');
+            event.target.closest('.player-count-btn').classList.add('border-blue-500', 'bg-blue-50');
+            
+            document.getElementById('playerInputs').classList.remove('hidden');
+            renderPlayerNameInputs(count);
+            document.getElementById('startBtn').disabled = false;
+        }
+
+        function renderPlayerNameInputs(count) {
+            const container = document.getElementById('playerNameInputs');
+            container.innerHTML = '';
+            for (let i = 0; i < count; i++) {
+                const div = document.createElement('div');
+                div.className = 'flex items-center gap-3';
+                div.innerHTML = `
+                    <div class="w-8 h-8 rounded-full border-2 border-black" style="background-color: ${PLAYER_COLORS[i]}"></div>
+                    <span class="font-bold">玩家${i + 1}:</span>
+                    <input type="text" id="playerName${i}" class="flex-1 border border-gray-300 rounded px-3 py-2" placeholder="输入姓名（可选）" maxlength="10">
+                `;
+                container.appendChild(div);
+            }
+        }
+
+        function startGame() {
+            if (selectedPlayerCount === 0) return;
+            
+            gameState.playerCount = selectedPlayerCount;
+            gameState.players = [];
+            gameState.currentPlayer = 0;
+            gameState.turnPhase = 'roll';
+            gameState.properties = {};
+            gameState.gameOver = false;
+            
+            // 初始化玩家
+            for (let i = 0; i < selectedPlayerCount; i++) {
+                const nameInput = document.getElementById(`playerName${i}`);
+                const name = nameInput && nameInput.value.trim() ? nameInput.value.trim() : `玩家${i + 1}`;
+                gameState.players.push({
+                    id: i,
+                    name: name,
+                    money: 1500,
+                    position: 0,
+                    color: PLAYER_COLORS[i],
+                    symbol: PLAYER_SYMBOLS[i],
+                    inJail: false,
+                    jailTurns: 0,
+                    getOutOfJailCards: 0,
+                    properties: [],
+                    isBankrupt: false
+                });
+            }
+            
+            // 初始化房产所有权
+            BOARD_SPACES.forEach(space => {
+                if (['property', 'station', 'utility'].includes(space.type)) {
+                    gameState.properties[space.index] = {
+                        owned: false,
+                        owner: null,
+                        houses: 0,
+                        mortgaged: false
+                    };
+                }
+            });
+            
+            // 洗牌
+            gameState.communityDeck = [...COMMUNITY_CARDS].sort(() => Math.random() - 0.5);
+            gameState.chanceDeck = [...CHANCE_CARDS].sort(() => Math.random() - 0.5);
+            
+            // 切换到游戏界面
+            document.getElementById('setupScreen').classList.add('hidden');
+            document.getElementById('gameScreen').classList.remove('hidden');
+            
+            // 渲染游戏
+            renderBoard();
+            renderPlayerStatus();
+            updateCurrentPlayerInfo();
+            addLog('🎮 游戏开始！');
+        }
+
+        function getGridPosition(index) {
+            if (index <= 10) {
+                return { row: 10, col: 10 - index };
+            } else if (index <= 20) {
+                return { row: 10 - (index - 10), col: 0 };
+            } else if (index <= 30) {
+                return { row: 0, col: index - 20 };
+            } else {
+                return { row: index - 30, col: 10 };
+            }
+        }
+
+        function renderBoard() {
+            const board = document.getElementById('gameBoard');
+            board.innerHTML = '';
+            
+            // 创建11x11网格
+            for (let row = 0; row < 11; row++) {
+                for (let col = 0; col < 11; col++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'board-cell';
+                    cell.dataset.row = row;
+                    cell.dataset.col = col;
+                    
+                    // 中间区域（非棋盘格子）
+                    if (row > 0 && row < 10 && col > 0 && col < 10) {
+                        cell.className += ' bg-gray-200';
+                        // 中间显示大富翁标志
+                        if (row === 5 && col === 5) {
+                            cell.innerHTML = '<span class="text-4xl">🎲</span><br><span class="text-lg font-bold">大富翁</span>';
+                        }
+                        board.appendChild(cell);
+                        continue;
+                    }
+                    
+                    // 找到对应的格子索引
+                    const spaceIndex = getSpaceIndex(row, col);
+                    if (spaceIndex === -1) {
+                        board.appendChild(cell);
+                        continue;
+                    }
+                    
+                    const space = BOARD_SPACES[spaceIndex];
+                    cell.dataset.index = spaceIndex;
+                    
+                    // 设置背景色
+                    if (space.type === 'go') {
+                        cell.className += ' bg-green-100';
+                    } else if (space.type === 'jail/visitor') {
+                        cell.className += ' bg-orange-100';
+                    } else if (space.type === 'free') {
+                        cell.className += ' bg-red-100';
+                    } else if (space.type === 'go-to-jail') {
+                        cell.className += ' bg-blue-100';
+                    } else if (space.type === 'tax') {
+                        cell.className += ' bg-purple-100';
+                    } else if (space.type === 'chance') {
+                        cell.className += ' bg-yellow-100';
+                    } else if (space.type === 'community') {
+                        cell.className += ' bg-pink-100';
+                    } else if (space.type === 'station') {
+                        cell.className += ' bg-gray-100';
+                    } else if (space.type === 'utility') {
+                        cell.className += ' bg-teal-100';
+                    } else if (space.type === 'property') {
+                        cell.className += ' bg-white';
+                    }
+                    
+                    // 角落格子
+                    const isCorner = [0, 10, 20, 30].includes(spaceIndex);
+                    if (isCorner) {
+                        cell.classList.add('corner-cell');
+                    }
+                    
+                    // 地产颜色条
+                    if (space.type === 'property' && space.color) {
+                        const colorBar = document.createElement('div');
+                        colorBar.className = 'property-color';
+                        colorBar.style.backgroundColor = PROPERTY_COLORS[space.color];
+                        cell.appendChild(colorBar);
+                    }
+                    
+                    // 格子名称
+                    const nameDiv = document.createElement('div');
+                    nameDiv.className = 'text-xs font-medium px-1';
+                    nameDiv.style.marginTop = space.type === 'property' ? '12px' : '0';
+                    
+                    // 根据格子类型显示图标
+                    let icon = '';
+                    if (space.type === 'go') icon = '🟢';
+                    else if (space.type === 'jail/visitor') icon = '🏠';
+                    else if (space.type === 'free') icon = '🅿️';
+                    else if (space.type === 'go-to-jail') icon = '👮';
+                    else if (space.type === 'chance') icon = '🎴';
+                    else if (space.type === 'community') icon = '📦';
+                    else if (space.type === 'station') icon = '🚂';
+                    else if (space.type === 'utility') icon = '💡';
+                    else if (space.type === 'tax') icon = '💰';
+                    
+                    if (icon) {
+                        nameDiv.innerHTML = `<div class="text-lg">${icon}</div>`;
+                    }
+                    
+                    const displayName = space.name.length > (isCorner ? 0 : 6) ? space.name.substring(0, isCorner ? 10 : 6) + (space.name.length > (isCorner ? 10 : 6) ? '...' : '') : space.name;
+                    nameDiv.innerHTML += `<div class="leading-tight">${displayName}</div>`;
+                    
+                    if (space.price) {
+                        nameDiv.innerHTML += `<div class="text-xs text-gray-500">$${space.price}</div>`;
+                    }
+                    
+                    cell.appendChild(nameDiv);
+                    
+                    // 所有者标记
+                    const prop = gameState.properties[spaceIndex];
+                    if (prop && prop.owned) {
+                        const marker = document.createElement('div');
+                        marker.className = 'owned-marker';
+                        marker.style.backgroundColor = gameState.players[prop.owner].color;
+                        cell.appendChild(marker);
+                        
+                        // 房屋数量
+                        if (prop.houses > 0 && space.type === 'property') {
+                            const houseMarker = document.createElement('div');
+                            houseMarker.className = 'house-marker';
+                            houseMarker.textContent = prop.houses === 5 ? '🏨' : '🏠'.repeat(prop.houses);
+                            cell.appendChild(houseMarker);
+                        }
+                    }
+                    
+                    // 玩家图标容器
+                    const tokensContainer = document.createElement('div');
+                    tokensContainer.className = 'absolute bottom-1 left-1 flex flex-wrap gap-0.5';
+                    tokensContainer.id = `tokens-${spaceIndex}`;
+                    cell.appendChild(tokensContainer);
+                    
+                    board.appendChild(cell);
+                }
+            }
+            
+            updatePlayerTokens();
+        }
+
+        function getSpaceIndex(row, col) {
+            // 底边：从左到右 0-10
+            if (row === 10) {
+                return 10 - col;
+            }
+            // 左边：从下到上 10-20
+            else if (col === 0 && row > 0) {
+                return 10 + (10 - row);
+            }
+            // 顶边：从左到右 20-30
+            else if (row === 0) {
+                return 20 + col;
+            }
+            // 右边：从上到下 30-39
+            else if (col === 10 && row > 0) {
+                return 30 + row;
+            }
+            return -1;
+        }
+
+        function updatePlayerTokens() {
+            // 清空所有玩家图标
+            BOARD_SPACES.forEach(space => {
+                const container = document.getElementById(`tokens-${space.index}`);
+                if (container) {
+                    container.innerHTML = '';
+                }
+            });
+            
+            // 重新放置玩家图标
+            gameState.players.forEach((player, index) => {
+                if (player.isBankrupt) return;
+                
+                const container = document.getElementById(`tokens-${player.position}`);
+                if (container) {
+                    const token = document.createElement('div');
+                    token.className = 'player-token';
+                    token.style.backgroundColor = player.color;
+                    token.style.color = 'white';
+                    token.textContent = player.symbol;
+                    token.title = player.name;
+                    container.appendChild(token);
+                }
+            });
+        }
+
+        function renderPlayerStatus() {
+            const container = document.getElementById('playerStatus');
+            container.innerHTML = '';
+            
+            gameState.players.forEach((player, index) => {
+                const isCurrentPlayer = index === gameState.currentPlayer;
+                const isBankrupt = player.isBankrupt;
+                
+                const div = document.createElement('div');
+                div.className = `p-3 rounded-lg border-2 ${isCurrentPlayer ? 'border-blue-500 bg-blue-50' : 'border-gray-200'} ${isBankrupt ? 'opacity-50' : ''}`;
+                
+                let assetsValue = 0;
+                player.properties.forEach(propIndex => {
+                    const space = BOARD_SPACES[propIndex];
+                    const prop = gameState.properties[propIndex];
+                    if (space.price) {
+                        assetsValue += space.price;
+                        if (prop.houses > 0 && space.housePrices) {
+                            for (let i = 0; i < prop.houses; i++) {
+                                assetsValue += space.housePrices[0];
+                            }
+                        }
+                    }
+                });
+                const totalValue = player.money + assetsValue;
+                
+                div.innerHTML = `
+                    <div class="flex items-center gap-2 mb-2">
+                        <div class="w-6 h-6 rounded-full border-2 border-black" style="background-color: ${player.color}"></div>
+                        <span class="font-bold ${isCurrentPlayer ? 'text-blue-700' : ''}">${player.name}</span>
+                        ${isCurrentPlayer ? '<span class="text-xs bg-blue-500 text-white px-2 py-0.5 rounded">当前回合</span>' : ''}
+                        ${isBankrupt ? '<span class="text-xs bg-red-500 text-white px-2 py-0.5 rounded">破产</span>' : ''}
+                        ${player.inJail ? '<span class="text-xs bg-orange-500 text-white px-2 py-0.5 rounded">监狱</span>' : ''}
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 text-sm">
+                        <div class="text-gray-600">现金:</div>
+                        <div class="font-bold text-green-600">$${player.money.toLocaleString()}</div>
+                        <div class="text-gray-600">资产:</div>
+                        <div class="font-bold text-blue-600">$${assetsValue.toLocaleString()}</div>
+                        <div class="text-gray-600">总价值:</div>
+                        <div class="font-bold text-purple-600">$${totalValue.toLocaleString()}</div>
+                        <div class="text-gray-600">位置:</div>
+                        <div class="text-gray-800">${BOARD_SPACES[player.position].name}</div>
+                    </div>
+                    ${player.properties.length > 0 ? `
+                        <div class="mt-2 pt-2 border-t">
+                            <div class="text-xs text-gray-500 mb-1">拥有地产:</div>
+                            <div class="flex flex-wrap gap-1">
+                                ${player.properties.map(p => {
+                                    const s = BOARD_SPACES[p];
+                                    const pr = gameState.properties[p];
+                                    let badgeColor = 'bg-gray-200';
+                                    if (s.color) badgeColor = '';
+                                    return `<span class="text-xs px-2 py-0.5 rounded ${badgeColor}" ${s.color ? `style="background-color: ${PROPERTY_COLORS[s.color]}; color: white"` : ''}>
+                                        ${s.name.substring(0, 4)}${pr.houses > 0 ? `(${pr.houses === 5 ? 'H' : pr.houses})` : ''}
+                                    </span>`;
+                                }).join('')}
+                            </div>
+                        </div>
+                    ` : ''}
+                `;
+                
+                container.appendChild(div);
+            });
+        }
+
+        function updateCurrentPlayerInfo() {
+            const player = gameState.players[gameState.currentPlayer];
+            document.getElementById('currentPlayerInfo').innerHTML = `
+                <span style="color: ${player.color}">${player.name}</span> 的回合
+                ${player.getOutOfJailCards > 0 ? ` [出狱卡×${player.getOutOfJailCards}]` : ''}
+            `;
+            
+            const rollBtn = document.getElementById('rollBtn');
+            rollBtn.disabled = gameState.turnPhase !== 'roll' || player.isBankrupt;
+            rollBtn.textContent = player.inJail ? '🏠 出狱/掷骰子' : '🎲 掷骰子';
+        }
+
+        function addLog(message) {
+            const logContainer = document.getElementById('gameLog');
+            const entry = document.createElement('div');
+            entry.className = 'py-1 border-b border-gray-100';
+            entry.innerHTML = `<span class="text-gray-400 text-xs">${new Date().toLocaleTimeString()}</span> ${message}`;
+            logContainer.insertBefore(entry, logContainer.firstChild);
+            
+            // 限制日志数量
+            while (logContainer.children.length > 50) {
+                logContainer.removeChild(logContainer.lastChild);
+            }
+        }
+
+        function rollDice() {
+            if (gameState.turnPhase !== 'roll' || gameState.isRolling) return;
+            
+            const player = gameState.players[gameState.currentPlayer];
+            if (player.isBankrupt) return;
+            
+            // 如果在监狱中
+            if (player.inJail) {
+                showEventModal(
+                    '在监狱中',
+                    `${player.name}，你在监狱中。你可以：`,
+                    [
+                        { text: `使用出狱卡 (${player.getOutOfJailCards}张)`, action: () => useGetOutOfJailCard(), disabled: player.getOutOfJailCards === 0 },
+                        { text: '支付$50出狱', action: () => payToGetOutOfJail(), disabled: player.money < 50 },
+                        { text: '尝试掷双数', action: () => tryRollToGetOutOfJail() }
+                    ]
+                );
+                return;
+            }
+            
+            gameState.isRolling = true;
+            
+            const dice1 = Math.floor(Math.random() * 6) + 1;
+            const dice2 = Math.floor(Math.random() * 6) + 1;
+            const total = dice1 + dice2;
+            const isDouble = dice1 === dice2;
+            
+            const dice1El = document.getElementById('dice1');
+            const dice2El = document.getElementById('dice2');
+            
+            dice1El.classList.add('rolling');
+            dice2El.classList.add('rolling');
+            
+            setTimeout(() => {
+                dice1El.textContent = dice1;
+                dice2El.textContent = dice2;
+                dice1El.classList.remove('rolling');
+                dice2El.classList.remove('rolling');
+                
+                addLog(`🎲 ${player.name} 掷出了 ${dice1} + ${dice2} = ${total}${isDouble ? ' (双数!)' : ''}`);
+                
+                if (isDouble) {
+                    gameState.doubleCount++;
+                    if (gameState.doubleCount >= 3) {
+                        addLog(`🚫 连续3次双数！${player.name} 进监狱！`);
+                        sendToJail(player);
+                        gameState.doubleCount = 0;
+                        gameState.isRolling = false;
+                        endTurn();
+                        return;
+                    }
+                } else {
+                    gameState.doubleCount = 0;
+                }
+                
+                movePlayer(player, total, isDouble);
+                
+            }, 500);
+        }
+
+        function useGetOutOfJailCard() {
+            const player = gameState.players[gameState.currentPlayer];
+            player.getOutOfJailCards--;
+            player.inJail = false;
+            player.jailTurns = 0;
+            addLog(`🎴 ${player.name} 使用出狱卡出狱！`);
+            hideEventModal();
+            gameState.turnPhase = 'roll';
+            updateCurrentPlayerInfo();
+            renderPlayerStatus();
+        }
+
+        function payToGetOutOfJail() {
+            const player = gameState.players[gameState.currentPlayer];
+            player.money -= 50;
+            player.inJail = false;
+            player.jailTurns = 0;
+            addLog(`💰 ${player.name} 支付$50出狱！`);
+            hideEventModal();
+            gameState.turnPhase = 'roll';
+            updateCurrentPlayerInfo();
+            renderPlayerStatus();
+        }
+
+        function tryRollToGetOutOfJail() {
+            hideEventModal();
+            
+            gameState.isRolling = true;
+            const dice1 = Math.floor(Math.random() * 6) + 1;
+            const dice2 = Math.floor(Math.random() * 6) + 1;
+            const isDouble = dice1 === dice2;
+            
+            const dice1El = document.getElementById('dice1');
+            const dice2El = document.getElementById('dice2');
+            
+            dice1El.classList.add('rolling');
+            dice2El.classList.add('rolling');
+            
+            setTimeout(() => {
+                dice1El.textContent = dice1;
+                dice2El.textContent = dice2;
+                dice1El.classList.remove('rolling');
+                dice2El.classList.remove('rolling');
+                
+                const player = gameState.players[gameState.currentPlayer];
+                player.jailTurns++;
+                
+                addLog(`🎲 ${player.name} 掷出了 ${dice1} + ${dice2}${isDouble ? ' (双数!)' : ''}`);
+                
+                if (isDouble) {
+                    player.inJail = false;
+                    player.jailTurns = 0;
+                    addLog(`🎉 ${player.name} 掷出双数出狱！`);
+                    const total = dice1 + dice2;
+                    movePlayer(player, total, true);
+                } else if (player.jailTurns >= 3) {
+                    if (player.money >= 50) {
+                        player.money -= 50;
+                        player.inJail = false;
+                        player.jailTurns = 0;
+                        addLog(`💰 ${player.name} 必须支付$50出狱！`);
+                        const total = dice1 + dice2;
+                        movePlayer(player, total, false);
+                    } else {
+                        addLog(`💔 ${player.name} 无法支付$50出狱费！`);
+                        declareBankruptcy(player, null);
+                    }
+                } else {
+                    addLog(`😔 ${player.name} 还需要等待 ${3 - player.jailTurns} 回合`);
+                    gameState.isRolling = false;
+                    endTurn();
+                }
+                
+                renderPlayerStatus();
+            }, 500);
+        }
+
+        function sendToJail(player) {
+            player.position = 10;
+            player.inJail = true;
+            player.jailTurns = 0;
+            updatePlayerTokens();
+            renderBoard();
+        }
+
+        function movePlayer(player, steps, isDouble) {
+            let newPosition = player.position;
+            let passedGo = false;
+            
+            for (let i = 0; i < steps; i++) {
+                newPosition = (newPosition + 1) % 40;
+                if (newPosition === 0 && i < steps - 1) {
+                    passedGo = true;
+                }
+            }
+            
+            // 检查是否经过起点
+            if (newPosition === 0 || (newPosition < player.position && newPosition !== 0)) {
+                if (newPosition !== 30) { // 不包括进监狱
+                    player.money += 200;
+                    addLog(`💰 ${player.name} 经过起点，获得$200！`);
+                }
+            }
+            
+            player.position = newPosition;
+            updatePlayerTokens();
+            renderBoard();
+            renderPlayerStatus();
+            
+            setTimeout(() => {
+                processLanding(player, newPosition, isDouble);
+            }, 300);
+        }
+
+        function processLanding(player, position, isDouble) {
+            const space = BOARD_SPACES[position];
+            
+            gameState.turnPhase = 'action';
+            gameState.isRolling = false;
+            
+            addLog(`📍 ${player.name} 到达: ${space.name}`);
+            
+            switch (space.type) {
+                case 'go':
+                    // 已经在移动时获得200
+                    showEventModal('起点', '恭喜！你经过起点时已获得$200。', [
+                        { text: '继续', action: () => endTurnWithCheck(isDouble) }
+                    ]);
+                    break;
+                    
+                case 'property':
+                case 'station':
+                case 'utility':
+                    handlePropertyLanding(player, space, isDouble);
+                    break;
+                    
+                case 'community':
+                    drawCommunityCard(player, isDouble);
+                    break;
+                    
+                case 'chance':
+                    drawChanceCard(player, isDouble);
+                    break;
+                    
+                case 'tax':
+                    handleTax(player, space, isDouble);
+                    break;
+                    
+                case 'go-to-jail':
+                    addLog(`👮 ${player.name} 被送进监狱！`);
+                    sendToJail(player);
+                    gameState.doubleCount = 0;
+                    showEventModal('进监狱', '你必须直接进入监狱！不经过起点，不能获得$200。', [
+                        { text: '好的', action: () => endTurn() }
+                    ]);
+                    break;
+                    
+                case 'jail/visitor':
+                    showEventModal('监狱/访客', '你只是来参观监狱的访客。', [
+                        { text: '继续', action: () => endTurnWithCheck(isDouble) }
+                    ]);
+                    break;
+                    
+                case 'free':
+                    showEventModal('免费停车', '在免费停车区休息一下，没有任何事情发生。', [
+                        { text: '继续', action: () => endTurnWithCheck(isDouble) }
+                    ]);
+                    break;
+            }
+        }
+
+        function handlePropertyLanding(player, space, isDouble) {
+            const prop = gameState.properties[space.index];
+            
+            if (!prop.owned) {
+                // 可以购买
+                if (player.money >= space.price) {
+                    showEventModal(
+                        `购买 ${space.name}`,
+                        `这块地产售价 $${space.price}。你有 $${player.money}。`,
+                        [
+                            { text: `购买 ($${space.price})`, action: () => buyProperty(player, space, isDouble) },
+                            { text: '不买', action: () => handleAuction(player, space, isDouble) }
+                        ]
+                    );
+                } else {
+                    showEventModal(
+                        `无法购买 ${space.name}`,
+                        `这块地产售价 $${space.price}，但你只有 $${player.money}。`,
+                        [
+                            { text: '继续', action: () => endTurnWithCheck(isDouble) }
+                        ]
+                    );
+                }
+            } else if (prop.owner !== player.id && !prop.mortgaged) {
+                // 支付租金
+                const rent = calculateRent(space, prop);
+                addLog(`💸 ${player.name} 需要支付 $${rent} 租金给 ${gameState.players[prop.owner].name}`);
+                
+                if (player.money >= rent) {
+                    player.money -= rent;
+                    gameState.players[prop.owner].money += rent;
+                    addLog(`💸 ${player.name} 支付了 $${rent} 租金！`);
+                    
+                    showEventModal(
+                        '支付租金',
+                        `${player.name} 支付 $${rent} 租金给 ${gameState.players[prop.owner].name}`,
+                        [
+                            { text: '继续', action: () => endTurnWithCheck(isDouble) }
+                        ]
+                    );
+                    renderPlayerStatus();
+                } else {
+                    // 破产
+                    declareBankruptcy(player, gameState.players[prop.owner]);
+                }
+            } else {
+                // 自己的地产
+                let actionText = '这是你自己的地产。';
+                
+                // 检查是否可以建房
+                if (space.type === 'property' && !prop.mortgaged) {
+                    const canBuildHouse = canBuildHouseOnProperty(player, space);
+                    if (canBuildHouse && player.money >= space.housePrices[0] && prop.houses < 5) {
+                        const houseCost = space.housePrices[0];
+                        const isHotel = prop.houses === 4;
+                        const buildText = isHotel ? '建酒店' : '建房屋';
+                        
+                        showEventModal(
+                            `你的地产: ${space.name}`,
+                            `这是你自己的地产。你可以在这里${buildText}（$${houseCost}）。`,
+                            [
+                                { text: `${buildText} ($${houseCost})`, action: () => buildHouse(player, space, isDouble) },
+                                { text: '继续', action: () => endTurnWithCheck(isDouble) }
+                            ]
+                        );
+                        return;
+                    }
+                }
+                
+                showEventModal(
+                    `你的地产: ${space.name}`,
+                    actionText,
+                    [
+                        { text: '继续', action: () => endTurnWithCheck(isDouble) }
+                    ]
+                );
+            }
+        }
+
+        function calculateRent(space, prop) {
+            if (space.type === 'station') {
+                // 车站：根据拥有数量计算
+                const owner = gameState.players[prop.owner];
+                const stationCount = owner.properties.filter(p => BOARD_SPACES[p].type === 'station').length;
+                return 25 * Math.pow(2, stationCount - 1);
+            } else if (space.type === 'utility') {
+                // 公共设施
+                const owner = gameState.players[prop.owner];
+                const utilityCount = owner.properties.filter(p => BOARD_SPACES[p].type === 'utility').length;
+                // 掷骰子计算 (简化：使用平均7 * 倍数)
+                if (utilityCount === 1) return 4 * 7;
+                else return 10 * 7;
+            } else {
+                // 普通地产
+                if (prop.houses === 0) {
+                    // 检查是否拥有全部同色地产
+                    const owner = gameState.players[prop.owner];
+                    const sameColorProperties = BOARD_SPACES.filter(s => 
+                        s.type === 'property' && s.color === space.color
+                    );
+                    const ownsAll = sameColorProperties.every(s => {
+                        const p = gameState.properties[s.index];
+                        return p.owned && p.owner === prop.owner && p.houses === 0;
+                    });
+                    return ownsAll ? space.rent * 2 : space.rent;
+                } else {
+                    return space.houseRents[prop.houses - 1];
+                }
+            }
+        }
+
+        function canBuildHouseOnProperty(player, space) {
+            if (space.type !== 'property') return false;
+            
+            // 检查是否拥有全部同色地产
+            const sameColorProperties = BOARD_SPACES.filter(s => 
+                s.type === 'property' && s.color === space.color
+            );
+            
+            return sameColorProperties.every(s => {
+                const p = gameState.properties[s.index];
+                return p.owned && p.owner === player.id;
+            });
+        }
+
+        function buyProperty(player, space, isDouble) {
+            const prop = gameState.properties[space.index];
+            
+            player.money -= space.price;
+            prop.owned = true;
+            prop.owner = player.id;
+            player.properties.push(space.index);
+            
+            addLog(`🏠 ${player.name} 购买了 ${space.name} 花费 $${space.price}`);
+            
+            hideEventModal();
+            renderBoard();
+            renderPlayerStatus();
+            endTurnWithCheck(isDouble);
+        }
+
+        function handleAuction(player, space, isDouble) {
+            // 简化拍卖：直接跳过
+            addLog(`拍卖：${space.name} 无人购买，留在银行`);
+            hideEventModal();
+            endTurnWithCheck(isDouble);
+        }
+
+        function buildHouse(player, space, isDouble) {
+            const prop = gameState.properties[space.index];
+            const cost = space.housePrices[0];
+            
+            player.money -= cost;
+            prop.houses++;
+            
+            const isHotel = prop.houses === 5;
+            addLog(`🏗️ ${player.name} 在 ${space.name} 建造了 ${isHotel ? '酒店' : '房屋'}`);
+            
+            hideEventModal();
+            renderBoard();
+            renderPlayerStatus();
+            endTurnWithCheck(isDouble);
+        }
+
+        function drawCommunityCard(player, isDouble) {
+            if (gameState.communityDeck.length === 0) {
+                gameState.communityDeck = [...COMMUNITY_CARDS].sort(() => Math.random() - 0.5);
+            }
+            
+            const card = gameState.communityDeck.shift();
+            addLog(`📦 命运卡: ${card.text}`);
+            
+            executeCard(player, card, isDouble, 'community');
+        }
+
+        function drawChanceCard(player, isDouble) {
+            if (gameState.chanceDeck.length === 0) {
+                gameState.chanceDeck = [...CHANCE_CARDS].sort(() => Math.random() - 0.5);
+            }
+            
+            const card = gameState.chanceDeck.shift();
+            addLog(`🎴 机会卡: ${card.text}`);
+            
+            executeCard(player, card, isDouble, 'chance');
+        }
+
+        function executeCard(player, card, isDouble, cardType) {
+            let afterCardAction = () => endTurnWithCheck(isDouble);
+            
+            switch (card.action) {
+                case 'money':
+                    player.money += card.amount;
+                    if (player.money < 0) {
+                        declareBankruptcy(player, null);
+                        return;
+                    }
+                    break;
+                    
+                case 'collect':
+                    gameState.players.forEach(p => {
+                        if (p.id !== player.id && !p.isBankrupt) {
+                            if (p.money >= card.amount) {
+                                p.money -= card.amount;
+                                player.money += card.amount;
+                            } else {
+                                // 其他玩家无法支付
+                                const canPay = p.money;
+                                p.money = 0;
+                                player.money += canPay;
+                                addLog(`${p.name} 只能支付 $${canPay}`);
+                            }
+                        }
+                    });
+                    break;
+                    
+                case 'goto':
+                    const targetSpace = card.space;
+                    if (targetSpace < player.position && targetSpace !== 30) {
+                        player.money += 200;
+                        addLog(`💰 ${player.name} 经过起点，获得$200！`);
+                    }
+                    player.position = targetSpace;
+                    updatePlayerTokens();
+                    renderBoard();
+                    
+                    afterCardAction = () => {
+                        hideEventModal();
+                        setTimeout(() => {
+                            processLanding(player, targetSpace, false);
+                        }, 300);
+                    };
+                    break;
+                    
+                case 'nearest-station':
+                    const stations = [5, 15, 25, 35];
+                    let nearestStation = stations.find(s => s > player.position);
+                    if (!nearestStation) {
+                        nearestStation = stations[0];
+                        player.money += 200;
+                        addLog(`💰 ${player.name} 经过起点，获得$200！`);
+                    }
+                    player.position = nearestStation;
+                    updatePlayerTokens();
+                    renderBoard();
+                    
+                    afterCardAction = () => {
+                        hideEventModal();
+                        setTimeout(() => {
+                            processLanding(player, nearestStation, false);
+                        }, 300);
+                    };
+                    break;
+                    
+                case 'back':
+                    player.position = (player.position + card.amount + 40) % 40;
+                    updatePlayerTokens();
+                    renderBoard();
+                    
+                    afterCardAction = () => {
+                        hideEventModal();
+                        setTimeout(() => {
+                            processLanding(player, player.position, false);
+                        }, 300);
+                    };
+                    break;
+                    
+                case 'go-to-jail':
+                    sendToJail(player);
+                    gameState.doubleCount = 0;
+                    afterCardAction = () => endTurn();
+                    break;
+            }
+            
+            showEventModal(
+                cardType === 'community' ? '📦 命运卡' : '🎴 机会卡',
+                card.text,
+                [
+                    { text: '继续', action: afterCardAction }
+                ]
+            );
+            
+            renderPlayerStatus();
+        }
+
+        function handleTax(player, space, isDouble) {
+            const tax = space.amount;
+            
+            if (player.money >= tax) {
+                player.money -= tax;
+                addLog(`💰 ${player.name} 支付了 $${tax} ${space.name}`);
+                
+                showEventModal(
+                    space.name,
+                    `你必须支付 $${tax} ${space.description}`,
+                    [
+                        { text: '支付', action: () => endTurnWithCheck(isDouble) }
+                    ]
+                );
+                renderPlayerStatus();
+            } else {
+                declareBankruptcy(player, null);
+            }
+        }
+
+        function endTurnWithCheck(isDouble) {
+            hideEventModal();
+            
+            if (isDouble && gameState.doubleCount > 0) {
+                addLog(`🎲 ${gameState.players[gameState.currentPlayer].name} 掷出双数，可以再掷一次！`);
+                gameState.turnPhase = 'roll';
+                updateCurrentPlayerInfo();
+            } else {
+                endTurn();
+            }
+        }
+
+        function endTurn() {
+            gameState.turnPhase = 'end';
+            gameState.doubleCount = 0;
+            
+            // 找到下一个未破产的玩家
+            let nextPlayer = (gameState.currentPlayer + 1) % gameState.playerCount;
+            let attempts = 0;
+            
+            while (gameState.players[nextPlayer].isBankrupt && attempts < gameState.playerCount) {
+                nextPlayer = (nextPlayer + 1) % gameState.playerCount;
+                attempts++;
+            }
+            
+            gameState.currentPlayer = nextPlayer;
+            gameState.turnPhase = 'roll';
+            
+            addLog(`⏭️ 轮到 ${gameState.players[gameState.currentPlayer].name}`);
+            
+            updateCurrentPlayerInfo();
+            renderPlayerStatus();
+            
+            // 检查游戏是否结束
+            checkGameOver();
+        }
+
+        function declareBankruptcy(player, creditor) {
+            player.isBankrupt = true;
+            addLog(`💔 ${player.name} 破产了！`);
+            
+            // 将所有资产转移给债权人
+            if (creditor) {
+                // 现金
+                creditor.money += player.money;
+                player.money = 0;
+                
+                // 地产
+                player.properties.forEach(propIndex => {
+                    const prop = gameState.properties[propIndex];
+                    prop.owner = creditor.id;
+                    prop.houses = 0; // 房屋归还银行
+                    creditor.properties.push(propIndex);
+                });
+                player.properties = [];
+                
+                addLog(`💰 所有资产转移给 ${creditor.name}`);
+            } else {
+                // 破产给银行，地产归银行
+                player.properties.forEach(propIndex => {
+                    const prop = gameState.properties[propIndex];
+                    prop.owned = false;
+                    prop.owner = null;
+                    prop.houses = 0;
+                });
+                player.properties = [];
+                player.money = 0;
+            }
+            
+            renderBoard();
+            renderPlayerStatus();
+            
+            showEventModal(
+                '💔 破产',
+                `${player.name} 已破产！${creditor ? `所有资产已转移给 ${creditor.name}` : ''}`,
+                [
+                    { text: '继续', action: () => {
+                        hideEventModal();
+                        checkGameOver();
+                    }}
+                ]
+            );
+        }
+
+        function checkGameOver() {
+            const activePlayers = gameState.players.filter(p => !p.isBankrupt);
+            
+            if (activePlayers.length === 1) {
+                // 游戏结束
+                gameState.gameOver = true;
+                const winner = activePlayers[0];
+                
+                // 计算最终排名
+                const rankings = [...gameState.players].map(player => {
+                    let totalValue = player.money;
+                    player.properties.forEach(propIndex => {
+                        const space = BOARD_SPACES[propIndex];
+                        if (space.price) {
+                            totalValue += space.price;
+                        }
+                    });
+                    return { player, totalValue };
+                }).sort((a, b) => b.totalValue - a.totalValue);
+                
+                const winnerText = `${winner.name} 获胜！`;
+                
+                let rankingsHtml = '<div class="space-y-2">';
+                rankings.forEach((r, index) => {
+                    const medal = index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : '';
+                    rankingsHtml += `
+                        <div class="flex items-center justify-between p-2 ${r.player.isBankrupt ? 'bg-gray-100 opacity-50' : 'bg-gray-50'} rounded">
+                            <div class="flex items-center gap-2">
+                                <span class="text-lg">${medal}</span>
+                                <div class="w-4 h-4 rounded-full" style="background-color: ${r.player.color}"></div>
+                                <span class="font-bold">${r.player.name}</span>
+                            </div>
+                            <div class="font-bold text-green-600">$${r.totalValue.toLocaleString()}</div>
+                        </div>
+                    `;
+                });
+                rankingsHtml += '</div>';
+                
+                document.getElementById('winnerText').textContent = winnerText;
+                document.getElementById('finalRankings').innerHTML = rankingsHtml;
+                document.getElementById('gameOverModal').classList.remove('hidden');
+                
+                addLog(`🎉 游戏结束！${winner.name} 获胜！`);
+            }
+        }
+
+        function showEventModal(title, description, actions) {
+            document.getElementById('eventTitle').textContent = title;
+            document.getElementById('eventDescription').textContent = description;
+            
+            const actionsContainer = document.getElementById('eventActions');
+            actionsContainer.innerHTML = '';
+            
+            actions.forEach(action => {
+                const btn = document.createElement('button');
+                btn.className = `flex-1 py-2 px-4 rounded-lg font-bold transition-all ${
+                    action.disabled 
+                        ? 'bg-gray-300 text-gray-500 cursor-not-allowed' 
+                        : 'bg-blue-500 hover:bg-blue-600 text-white'
+                }`;
+                btn.textContent = action.text;
+                if (action.disabled) {
+                    btn.disabled = true;
+                } else {
+                    btn.onclick = action.action;
+                }
+                actionsContainer.appendChild(btn);
+            });
+            
+            document.getElementById('eventModal').classList.remove('hidden');
+        }
+
+        function hideEventModal() {
+            document.getElementById('eventModal').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
