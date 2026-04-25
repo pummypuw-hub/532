@@ -831,32 +831,47 @@
         }
 
         function movePlayer(player, steps, isDouble) {
-            let newPosition = player.position;
+            const startPosition = player.position;
+            let currentStep = 0;
             let passedGo = false;
             
-            for (let i = 0; i < steps; i++) {
-                newPosition = (newPosition + 1) % 40;
-                if (newPosition === 0 && i < steps - 1) {
-                    passedGo = true;
+            function moveNextStep() {
+                if (currentStep >= steps) {
+                    // 移动完成，处理落地事件
+                    renderPlayerStatus();
+                    setTimeout(() => {
+                        processLanding(player, player.position, isDouble);
+                    }, 300);
+                    return;
                 }
-            }
-            
-            // 检查是否经过起点
-            if (newPosition === 0 || (newPosition < player.position && newPosition !== 0)) {
-                if (newPosition !== 30) { // 不包括进监狱
+                
+                // 移动到下一格
+                player.position = (player.position + 1) % 40;
+                currentStep++;
+                
+                // 检查是否经过起点（除了最后一步的格子本身就是起点的情况）
+                if (player.position === 0 && currentStep < steps) {
                     player.money += 200;
                     addLog(`💰 ${player.name} 经过起点，获得$200！`);
+                    passedGo = true;
                 }
+                
+                // 特殊处理：如果最后一步正好停在起点
+                if (player.position === 0 && currentStep === steps && !passedGo) {
+                    player.money += 200;
+                    addLog(`💰 ${player.name} 到达起点，获得$200！`);
+                }
+                
+                // 更新显示
+                updatePlayerTokens();
+                renderBoard();
+                
+                // 延迟后继续下一步
+                setTimeout(moveNextStep, 300);
             }
             
-            player.position = newPosition;
-            updatePlayerTokens();
-            renderBoard();
-            renderPlayerStatus();
-            
-            setTimeout(() => {
-                processLanding(player, newPosition, isDouble);
-            }, 300);
+            // 开始移动动画
+            moveNextStep();
         }
 
         function processLanding(player, position, isDouble) {
